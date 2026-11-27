@@ -1,6 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -32,6 +36,7 @@ func TestOptions(t *testing.T) {
 		want   bool
 	}{
 		{"defaults", func(*options) {}, true},
+		{"a custom default", func(o *options) { o.defaultClass = "hoster-default" }, true},
 		{"empty default", func(o *options) { o.defaultClass = "" }, false},
 		{"invalid default", func(o *options) { o.defaultClass = "Bad/Class" }, false},
 		{"empty TLS directory", func(o *options) { o.certDir = "" }, false},
@@ -49,5 +54,28 @@ func TestOptions(t *testing.T) {
 				t.Fatalf("validation=%v want valid=%v", err, tc.want)
 			}
 		})
+	}
+}
+
+// The chart mounts the platform settings as a file; a value past the 128 KiB
+// limit of one command-line argument has to start the controller too.
+func TestPlatformTalosIsReadFromAFile(t *testing.T) {
+	if platform, err := readPlatformTalos(""); err != nil || platform != nil {
+		t.Fatalf("no file: %v, %v", platform, err)
+	}
+	ca := strings.Repeat("A", 200<<10)
+	path := filepath.Join(t.TempDir(), "talos.json")
+	if err := os.WriteFile(path, []byte(`{"imageFactoryCA":"`+ca+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	platform, err := readPlatformTalos(path)
+	if err != nil || platform["imageFactoryCA"] != ca {
+		t.Fatalf("read %d bytes, err %v", len(fmt.Sprint(platform["imageFactoryCA"])), err)
+	}
+	if err = os.WriteFile(path, []byte(`not json`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readPlatformTalos(path); err == nil {
+		t.Fatal("malformed settings accepted")
 	}
 }
