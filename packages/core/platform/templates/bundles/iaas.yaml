@@ -262,7 +262,13 @@
 {{- if has "cozystack.kubernetes-worker-classes" $pkgDisabled -}}
 {{- fail "worker classes are required by managed Kubernetes; disable both Kubernetes application packages first" -}}
 {{- end -}}
-{{- $workerComponents := dict "kubernetes-worker-classes" (dict "values" .Values.kubernetesWorkerClasses) -}}
+{{- $workerValues := deepCopy (.Values.kubernetesWorkerClasses | default dict) -}}
+{{- $talos := include "cozystack.platform.workerTalos" $ | fromJson -}}
+{{- if $talos -}}
+{{- $platform := get $workerValues "platform" -}}
+{{- $_ := set $workerValues "platform" (merge (dict "talos" $talos) ((kindIs "map" $platform) | ternary $platform dict)) -}}
+{{- end -}}
+{{- $workerComponents := dict "kubernetes-worker-classes" (dict "values" $workerValues) -}}
 {{include "cozystack.platform.package" (list "cozystack.kubernetes-worker-classes" "default" $ $workerComponents) }}
 {{- end }}
 {{include "cozystack.platform.package" (list "cozystack.kubernetes-application" "kubevirt" $) }}

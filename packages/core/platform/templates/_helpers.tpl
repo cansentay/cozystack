@@ -456,3 +456,42 @@ worker class package is required then. Takes the disabled package list.
 {{- define "cozystack.platform.managedKubernetes" -}}
 {{- or (not (has "cozystack.kubernetes-application" .)) (not (has "cozystack.kubernetes-nodes-application" .)) | toString -}}
 {{- end -}}
+
+{{/*
+The Talos profile of the platform WorkerClass, as JSON. Worker pools no longer
+carry OS settings, so applicationDefaults.kubernetesnodeses.talos stands in for
+kubernetesWorkerClasses.platform.talos while that is unset, and is never
+written into the installation defaults: the API skips a whole entry its schema
+refuses. The other OS settings of that entry have no platform-wide home and
+stop the render.
+*/}}
+{{- define "cozystack.platform.workerTalos" -}}
+{{- $entry := dig "kubernetesnodeses" nil (.Values.applicationDefaults | default dict) -}}
+{{- if not (kindIs "map" $entry) -}}
+{{- $entry = dict -}}
+{{- end -}}
+{{- $moved := list -}}
+{{- range $key := list "kernelModules" "osImage" -}}
+{{- if not (kindIs "invalid" (index $entry $key)) -}}
+{{- $moved = append $moved $key -}}
+{{- end -}}
+{{- end -}}
+{{- $proxmox := index $entry "proxmox" -}}
+{{- if and (kindIs "map" $proxmox) (not (kindIs "invalid" (index $proxmox "templateTags"))) -}}
+{{- $moved = append $moved "proxmox.templateTags" -}}
+{{- end -}}
+{{- if $moved -}}
+{{- fail (printf "applicationDefaults.kubernetesnodeses sets %s, which are WorkerClass settings now: publish a WorkerClass with them and set kubernetesWorkerClasses.defaultWorkerClass to it" (join ", " $moved)) -}}
+{{- end -}}
+{{- $old := index $entry "talos" -}}
+{{- $new := dig "platform" "talos" nil (.Values.kubernetesWorkerClasses | default dict) -}}
+{{- range $pair := list (list "applicationDefaults.kubernetesnodeses.talos" $old) (list "kubernetesWorkerClasses.platform.talos" $new) -}}
+{{- if not (or (kindIs "invalid" (last $pair)) (kindIs "map" (last $pair))) -}}
+{{- fail (printf "%s: expected a map, got %s" (first $pair) (kindOf (last $pair))) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $old $new (ne (toJson $old) (toJson $new)) -}}
+{{- fail "applicationDefaults.kubernetesnodeses.talos differs from kubernetesWorkerClasses.platform.talos: remove applicationDefaults.kubernetesnodeses.talos, the platform WorkerClass reads only kubernetesWorkerClasses.platform.talos" -}}
+{{- end -}}
+{{- toJson (default dict (default $old $new)) -}}
+{{- end }}

@@ -2,6 +2,17 @@
 {{- if kindIs "invalid" $defaults }}
 {{- $defaults = dict }}
 {{- end }}
+{{- $_ := include "cozystack.platform.workerTalos" . }}
+{{- $nodes := get $defaults "kubernetesnodeses" }}
+{{- if and (kindIs "map" $nodes) (hasKey $nodes "talos") }}
+{{- $defaults = deepCopy $defaults }}
+{{- $nodes = omit $nodes "talos" }}
+{{- if $nodes }}
+{{- $_ := set $defaults "kubernetesnodeses" $nodes }}
+{{- else }}
+{{- $_ := unset $defaults "kubernetesnodeses" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

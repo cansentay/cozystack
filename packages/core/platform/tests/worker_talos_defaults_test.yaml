@@ -1,0 +1,227 @@
+---
+suite: worker pool talos defaults move to the platform WorkerClass
+templates:
+  - templates/application-defaults.yaml
+  - templates/bundles/iaas.yaml
+release:
+  name: cozystack
+  namespace: cozy-system
+set:
+  bundles.system.enabled: true
+  bundles.system.variant: isp-full
+  bundles.iaas.enabled: true
+tests:
+  - it: drops the deprecated talos entry from the installation defaults
+    template: templates/application-defaults.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          storageClass: local
+          talos:
+            imageFactoryURL: https://factory.example.com
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"kubernetesnodeses":{"storageClass":"local"}}'
+  - it: forwards the deprecated talos entry to the worker classes
+    template: templates/bundles/iaas.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          storageClass: local
+          talos:
+            imageFactoryURL: https://factory.example.com
+    documentSelector:
+      path: metadata.name
+      value: cozystack.kubernetes-worker-classes
+    asserts:
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values
+          value:
+            defaultWorkerClass: talos
+            platform:
+              talos:
+                imageFactoryURL: https://factory.example.com
+  - it: drops an entry that held only talos
+    template: templates/application-defaults.yaml
+    set:
+      applicationDefaults:
+        postgreses:
+          size: 20Gi
+        kubernetesnodeses:
+          talos:
+            version: v1.11.0
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"postgreses":{"size":"20Gi"}}'
+  - it: accepts equal deprecated and platform talos
+    template: templates/bundles/iaas.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          talos:
+            version: v1.11.0
+      kubernetesWorkerClasses:
+        platform:
+          talos:
+            version: v1.11.0
+    documentSelector:
+      path: metadata.name
+      value: cozystack.kubernetes-worker-classes
+    asserts:
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values.platform.talos
+          value:
+            version: v1.11.0
+  - it: refuses different deprecated and platform talos
+    template: templates/application-defaults.yaml
+    set:
+      bundles.iaas.enabled: false
+      applicationDefaults:
+        kubernetesnodeses:
+          talos:
+            version: v1.11.0
+      kubernetesWorkerClasses:
+        platform:
+          talos:
+            version: v1.12.0
+    asserts:
+      - failedTemplate:
+          errorPattern: 'remove applicationDefaults\.kubernetesnodeses\.talos'
+  - it: refuses different talos in the worker classes package too
+    template: templates/bundles/iaas.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          talos:
+            registryMirrors:
+              ghcr.io:
+                endpoints: [https://a.example.com]
+      kubernetesWorkerClasses:
+        platform:
+          talos:
+            registryMirrors:
+              ghcr.io:
+                endpoints: [https://b.example.com]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'remove applicationDefaults\.kubernetesnodeses\.talos'
+  - it: forwards platform talos and leaves the defaults untouched
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          storageClass: local
+      kubernetesWorkerClasses:
+        platform:
+          talos:
+            schematicID: abc
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"kubernetesnodeses":{"storageClass":"local"}}'
+        template: templates/application-defaults.yaml
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values.platform.talos
+          value:
+            schematicID: abc
+        template: templates/bundles/iaas.yaml
+        documentSelector:
+          path: metadata.name
+          value: cozystack.kubernetes-worker-classes
+  - it: keeps the worker classes values unchanged without any talos
+    template: templates/bundles/iaas.yaml
+    documentSelector:
+      path: metadata.name
+      value: cozystack.kubernetes-worker-classes
+    asserts:
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values
+          value:
+            defaultWorkerClass: talos
+  - it: refuses kernelModules
+    template: templates/application-defaults.yaml
+    set:
+      bundles.iaas.enabled: false
+      applicationDefaults:
+        kubernetesnodeses:
+          kernelModules: [nvidia]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sets kernelModules, which are WorkerClass settings.*kubernetesWorkerClasses\.defaultWorkerClass'
+  - it: refuses osImage
+    template: templates/application-defaults.yaml
+    set:
+      bundles.iaas.enabled: false
+      applicationDefaults:
+        kubernetesnodeses:
+          osImage:
+            builtin: talos
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sets osImage, which are WorkerClass settings'
+  - it: refuses proxmox.templateTags
+    template: templates/application-defaults.yaml
+    set:
+      bundles.iaas.enabled: false
+      applicationDefaults:
+        kubernetesnodeses:
+          proxmox:
+            templateTags: [talos]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sets proxmox\.templateTags, which are WorkerClass settings'
+  - it: keeps other proxmox settings
+    template: templates/application-defaults.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          proxmox:
+            pool: workers
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"kubernetesnodeses":{"proxmox":{"pool":"workers"}}}'
+  - it: treats a null entry as unset
+    template: templates/application-defaults.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses: null
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"kubernetesnodeses":null}'
+  - it: treats a null entry as unset in the worker classes
+    template: templates/bundles/iaas.yaml
+    set:
+      applicationDefaults:
+        kubernetesnodeses: null
+    documentSelector:
+      path: metadata.name
+      value: cozystack.kubernetes-worker-classes
+    asserts:
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values
+          value:
+            defaultWorkerClass: talos
+  - it: treats a null talos as unset
+    set:
+      applicationDefaults:
+        kubernetesnodeses:
+          storageClass: local
+          talos: null
+      kubernetesWorkerClasses:
+        platform:
+          talos: null
+    asserts:
+      - equal:
+          path: data["defaults.json"]
+          value: '{"kubernetesnodeses":{"storageClass":"local"}}'
+        template: templates/application-defaults.yaml
+      - equal:
+          path: spec.components.kubernetes-worker-classes.values.defaultWorkerClass
+          value: talos
+        template: templates/bundles/iaas.yaml
+        documentSelector:
+          path: metadata.name
+          value: cozystack.kubernetes-worker-classes

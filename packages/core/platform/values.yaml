@@ -65,12 +65,12 @@
 #     storageClass: replicated
 #     size: 20Gi
 #   kubernetesnodeses:
-#     talos:
-#       imageFactoryURL: https://factory.example.com
-#       installerRepository: registry.example.com/installer
-#       registryMirrors:
-#         ghcr.io:
-#           endpoints: [https://registry.example.com]
+#     storageClass: local
+# Worker pools carry no OS settings: the Talos profile goes to
+# kubernetesWorkerClasses.platform.talos. A kubernetesnodeses.talos entry here
+# is still read as that profile while kubernetesWorkerClasses.platform.talos is
+# unset, and is left out of the installation defaults; kernelModules, osImage
+# and proxmox.templateTags here stop the render.
 applicationDefaults: {}
 
 sourceRef:
@@ -895,6 +895,14 @@ kubernetesEtcd:
   storageClassReplicated: ""
 # Creation-time default forwarded to the managed worker admission package.
 # It does not rewrite legacy pools or the class selected by an existing pool.
+# platform.talos is the OS profile of the platform-generated WorkerClass, e.g.
+#   platform:
+#     talos:
+#       imageFactoryURL: https://factory.example.com
+#       installerRepository: registry.example.com/installer
+#       registryMirrors:
+#         ghcr.io:
+#           endpoints: [https://registry.example.com]
 kubernetesWorkerClasses:
   defaultWorkerClass: talos
 # Pod scheduling configuration
