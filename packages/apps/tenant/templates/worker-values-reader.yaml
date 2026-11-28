@@ -5,9 +5,8 @@ metadata:
   name: cozy:worker-values-reader
   namespace: {{ include "tenant.name" . }}
 rules:
-  {{- /* The controller reads a pool's values only to learn workerClassName,
-         and an Application's HelmRelease takes them from this one Secret.
-         A pool whose values come from other objects needs its own grant. */}}
+  {{- /* Migration must resolve the shared values helm-controller reads.
+         Other valuesFrom sources need their own grants. */}}
   - apiGroups: [""]
     resources: [secrets]
     resourceNames: [cozystack-values]

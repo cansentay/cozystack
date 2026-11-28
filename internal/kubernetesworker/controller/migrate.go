@@ -9,6 +9,7 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	cozyv1alpha1 "github.com/cozystack/cozystack/api/workers/v1alpha1"
+	"github.com/cozystack/cozystack/internal/kubernetesworker/classname"
 	"github.com/cozystack/cozystack/internal/kubernetesworker/config"
 	appsv1alpha1 "github.com/cozystack/cozystack/pkg/apis/apps/v1alpha1"
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
@@ -135,6 +136,9 @@ func (m *Migrator) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result
 		}
 		return ctrl.Result{}, err
 	}
+	if err := classname.Verify(name, class.Spec); err != nil {
+		return ctrl.Result{RequeueAfter: time.Minute}, m.refuse(ctx, hr, "ClassIdentity", err.Error())
+	}
 	if !equality.Semantic.DeepEqual(class.Spec, *spec) || !class.DeletionTimestamp.IsZero() {
 		return ctrl.Result{RequeueAfter: time.Minute}, m.refuse(ctx, hr, "ClassChanged", fmt.Sprintf("WorkerClass %s was changed or deleted before the pool could move onto it", name))
 	}
@@ -179,9 +183,6 @@ func (m *Migrator) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result
 		return ctrl.Result{}, err
 	}
 	m.Recorder.Eventf(hr, nil, corev1.EventTypeNormal, "Migrated", "ClassifyPool", "moved onto WorkerClass %s, which carries the OS settings the pool stored", name)
-	// Until the pool referenced it, nothing held the class: one deleted
-	// between the checks above and the patch is created again, under the same
-	// content-hashed name.
 	if err = m.Reader.Get(ctx, types.NamespacedName{Name: name}, &cozyv1alpha1.WorkerClass{}); apierrors.IsNotFound(err) {
 		err = m.Create(ctx, &cozyv1alpha1.WorkerClass{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: *spec})
 		if apierrors.IsAlreadyExists(err) {

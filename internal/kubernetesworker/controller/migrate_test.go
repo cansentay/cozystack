@@ -564,6 +564,28 @@ func TestARestoreAfterPlanningConflictsAndTheMigrationThenSkips(t *testing.T) {
 	}
 }
 
+func TestAnExplicitFactoryAndAnAbsentSourceDoNotCollide(t *testing.T) {
+	mg := newMigration(t, interceptor.Funcs{})
+	first, firstSpec, _, err := config.LegacyClass(map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, secondSpec, _, err := config.LegacyClass(map[string]any{"osImage": map[string]any{"factory": map[string]any{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mg.m.Platform = ""
+	if _, err = mg.m.classFor(context.Background(), first, firstSpec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = mg.m.classFor(context.Background(), second, secondSpec); err != nil {
+		t.Fatalf("factory presence caused a false collision: %v", err)
+	}
+	if first == second {
+		t.Fatalf("different explicit specs share a name: %s", first)
+	}
+}
+
 // A new chart artifact revision does not change the HelmRelease generation,
 // so a pool can be Ready with its generation observed while its
 // MachineDeployment still comes from the previous revision.
