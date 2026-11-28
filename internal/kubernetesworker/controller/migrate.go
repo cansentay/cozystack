@@ -32,13 +32,13 @@ import (
 )
 
 const (
-	// RendererAnnotation marks a MachineDeployment the class-aware
-	// kubernetes-nodes chart rendered.
-	RendererAnnotation = "workerclasses.cozystack.io/renderer"
+	RendererAnnotation = config.RendererAnnotation
 	// MigrationAnnotation on a pool HelmRelease says why the migration left
 	// it without a class; the migration removes it once the pool has one.
 	MigrationAnnotation = "workerclasses.cozystack.io/migration"
-	// renderedBy is the label Flux puts on objects a HelmRelease renders.
+	// renderedBy is the label Flux puts on objects a HelmRelease renders, with
+	// the HelmRelease name (BuildPostRenderers calls NewOriginLabels in
+	// helm-controller v1.5.0, https://github.com/fluxcd/helm-controller/blob/v1.5.0/internal/postrender/common_renderer.go).
 	renderedBy = "helm.toolkit.fluxcd.io/name"
 )
 
@@ -62,7 +62,7 @@ func (m *Migrator) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result
 	if err := m.Reader.Get(ctx, req.NamespacedName, hr); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !hr.DeletionTimestamp.IsZero() || hr.Labels[appsv1alpha1.ApplicationKindLabel] != "KubernetesNodes" {
+	if !hr.DeletionTimestamp.IsZero() || hr.Labels[appsv1alpha1.ApplicationKindLabel] != "KubernetesNodes" || hr.Annotations[config.RollbackHoldAnnotation] == config.RestoredForRollback {
 		return ctrl.Result{}, nil
 	}
 	// A parent chart rendering this HelmRelease would drop a class written
@@ -164,7 +164,14 @@ func (m *Migrator) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result
 	if err != nil || !unchanged {
 		return ctrl.Result{RequeueAfter: time.Second}, err
 	}
-	if proceed, result, err := m.waitForServedChart(ctx, hr); !proceed {
+	fresh := &helmv2.HelmRelease{}
+	if err = m.Reader.Get(ctx, client.ObjectKeyFromObject(hr), fresh); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if fresh.Annotations[config.RollbackHoldAnnotation] == config.RestoredForRollback {
+		return ctrl.Result{}, nil
+	}
+	if proceed, result, err := m.waitForServedChart(ctx, fresh); !proceed {
 		return result, err
 	}
 	// A conflict returns the error, and the retry reads the pool again.
